@@ -1,4 +1,4 @@
-package com.ashraful.metabot // <-- তোমার আগের package নামটা এখানে রাখো
+package com.ashraful.metabot
 
 import android.annotation.SuppressLint
 import android.graphics.Color
@@ -17,6 +17,8 @@ import java.util.*
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var gmailInput: EditText
+    private lateinit var passInput: EditText
     private lateinit var otpInput: EditText
     private lateinit var statusText: TextView
     private lateinit var logsText: TextView
@@ -28,9 +30,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // স্ক্রিন যেন কাজ চলাকালীন বন্ধ না হয়
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         logFile = File(filesDir, "meta_bot_accounts.txt")
 
         val root = LinearLayout(this).apply {
@@ -43,13 +43,13 @@ class MainActivity : AppCompatActivity() {
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 14)
         }
 
         val btnTabBot = createCurvedButton("🤖 BOT", "#2563EB")
         val btnTabLogs = createCurvedButton("📄 SAVED TXT", "#334155")
 
-        val tabParams = LinearLayout.LayoutParams(0, 100, 1f).apply { setMargins(8, 0, 8, 0) }
+        val tabParams = LinearLayout.LayoutParams(0, 95, 1f).apply { setMargins(8, 0, 8, 0) }
         tabBar.addView(btnTabBot, tabParams)
         tabBar.addView(btnTabLogs, tabParams)
         root.addView(tabBar)
@@ -66,49 +66,78 @@ class MainActivity : AppCompatActivity() {
         val controlBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = curvedBg("#1E293B", 36f)
-            setPadding(24, 20, 24, 20)
+            setPadding(22, 18, 22, 18)
         }
 
         statusText = TextView(this).apply {
-            text = "Ready • Start চাপলে বট কাজ শুরু করবে"
+            text = "Ready • Gmail ও Pass দিয়ে Start চাপো"
             setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 13f
-            setPadding(0, 0, 0, 12)
+            textSize = 12f
+            setPadding(0, 0, 0, 10)
         }
         controlBar.addView(statusText)
 
+        // Gmail ও Password ইনপুট লাইন (নতুন যোগ করা হয়েছে)
+        val credRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 12)
+        }
+        gmailInput = EditText(this).apply {
+            hint = "Gmail দাও..."
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            background = curvedBg("#0F172A", 24f)
+            setPadding(22, 14, 22, 14)
+            textSize = 13f
+            isSingleLine = true
+        }
+        passInput = EditText(this).apply {
+            hint = "Password..."
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            background = curvedBg("#0F172A", 24f)
+            setPadding(22, 14, 22, 14)
+            textSize = 13f
+            isSingleLine = true
+        }
+        credRow.addView(gmailInput, LinearLayout.LayoutParams(0, 88, 1.4f).apply { setMargins(0, 0, 6, 0) })
+        credRow.addView(passInput, LinearLayout.LayoutParams(0, 88, 1f).apply { setMargins(6, 0, 0, 0) })
+        controlBar.addView(credRow)
+
+        // Start / Stop / Reload বাটন লাইন
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val btnStart = createCurvedButton("▶ START", "#10B981")
         val btnStop = createCurvedButton("⏹ STOP", "#EF4444")
         val btnReload = createCurvedButton("↻", "#475569")
 
-        actionRow.addView(btnStart, LinearLayout.LayoutParams(0, 95, 2f).apply { setMargins(0, 0, 8, 0) })
-        actionRow.addView(btnStop, LinearLayout.LayoutParams(0, 95, 2f).apply { setMargins(8, 0, 8, 0) })
-        actionRow.addView(btnReload, LinearLayout.LayoutParams(0, 95, 1f).apply { setMargins(8, 0, 0, 0) })
+        actionRow.addView(btnStart, LinearLayout.LayoutParams(0, 88, 2f).apply { setMargins(0, 0, 8, 0) })
+        actionRow.addView(btnStop, LinearLayout.LayoutParams(0, 88, 2f).apply { setMargins(8, 0, 8, 0) })
+        actionRow.addView(btnReload, LinearLayout.LayoutParams(0, 88, 1f).apply { setMargins(8, 0, 0, 0) })
         controlBar.addView(actionRow)
 
+        // OTP ইনপুট লাইন
         val otpRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 14, 0, 0)
+            setPadding(0, 12, 0, 0)
         }
         otpInput = EditText(this).apply {
             hint = "Gmail OTP এখানে দাও..."
             setHintTextColor(Color.parseColor("#94A3B8"))
             setTextColor(Color.WHITE)
-            background = curvedBg("#0F172A", 28f)
-            setPadding(28, 16, 28, 16)
-            textSize = 14f
+            background = curvedBg("#0F172A", 24f)
+            setPadding(24, 14, 24, 14)
+            textSize = 13f
             isSingleLine = true
         }
         val btnSubmitOtp = createCurvedButton("SUBMIT OTP", "#8B5CF6")
 
-        otpRow.addView(otpInput, LinearLayout.LayoutParams(0, 95, 3f).apply { setMargins(0, 0, 8, 0) })
-        otpRow.addView(btnSubmitOtp, LinearLayout.LayoutParams(0, 95, 1.8f).apply { setMargins(8, 0, 0, 0) })
+        otpRow.addView(otpInput, LinearLayout.LayoutParams(0, 88, 3f).apply { setMargins(0, 0, 8, 0) })
+        otpRow.addView(btnSubmitOtp, LinearLayout.LayoutParams(0, 88, 1.8f).apply { setMargins(8, 0, 0, 0) })
         controlBar.addView(otpRow)
 
         botContainer.addView(controlBar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, 0, 0, 18) })
+        ).apply { setMargins(0, 0, 0, 16) })
 
         // ছোট ও কার্ভড WebView
         val webWrapper = FrameLayout(this).apply {
@@ -196,8 +225,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStart.setOnClickListener {
+            val email = gmailInput.text.toString().trim().replace("'", "\\'")
+            val pass = passInput.text.toString().trim().replace("'", "\\'")
             statusText.text = "🚀 বট চালু হয়েছে..."
-            webView.evaluateJavascript("window.__META_BOT_START && window.__META_BOT_START();", null)
+            webView.evaluateJavascript(
+                "window.__META_BOT_START && window.__META_BOT_START('$email', '$pass');",
+                null
+            )
         }
 
         btnStop.setOnClickListener {
@@ -208,7 +242,7 @@ class MainActivity : AppCompatActivity() {
         btnReload.setOnClickListener { webView.reload() }
 
         btnSubmitOtp.setOnClickListener {
-            val otp = otpInput.text.toString().trim()
+            val otp = otpInput.text.toString().trim().replace("'", "\\'")
             if (otp.isNotEmpty()) {
                 statusText.text = "📨 OTP পাঠানো হচ্ছে: $otp"
                 webView.evaluateJavascript("window.__META_BOT_SUBMIT_OTP && window.__META_BOT_SUBMIT_OTP('$otp');", null)
@@ -227,7 +261,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // অ্যাপ মিনিমাইজ করলেও WebView যেন থেমে না যায়
         webView.onResume()
         webView.resumeTimers()
     }
@@ -252,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             textSize = 12f
             isAllCaps = false
-            background = curvedBg(colorHex, 32f)
+            background = curvedBg(colorHex, 30f)
         }
     }
 
