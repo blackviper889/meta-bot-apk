@@ -1,221 +1,352 @@
-(() => {
-  "use strict";
-  if (window.__metaBotInjected) return;
-  window.__metaBotInjected = true;
+(function () {
+    if (window.__META_BOT_LOADED) return;
+    window.__META_BOT_LOADED = true;
+(function () {
+    if (window.__META_BOT_LOADED) return;
+    window.__META_BOT_LOADED = true;
 
-  let running = false;
-  let generation = 0;
+    let isRunning = false;
+    let currentEmail = "";
+    let currentPass = "";
+    let currentNumber = "";
+    let current2FA = "OFF";
+    let waitingForOtp = false;
+    let loopTimer = null;
 
-  const log = msg => {
-    try { window.AndroidBot?.log(msg); } catch {}
-  };
-  const setStatus = (t, c = "#10B981") => {
-    try { window.AndroidBot?.setStatus(t, c); } catch {}
-  };
-  const setProgress = (p, t) => {
-    try { window.AndroidBot?.setProgress(p, t); } catch {}
-  };
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const normDigits = s => (s || "").replace(/\D/g, "");
-
-  function visible(el) {
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    const s = getComputedStyle(el);
-    return r.width > 5 && r.height > 5 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
-  }
-
-  function getClickableParent(el) {
-    return el.closest('a, button, [role="button"], [role="link"], [role="radio"], label') || el;
-  }
-
-  function fireRealClick(target) {
-    const rect = target.getBoundingClientRect();
-    const opts = { bubbles: true, cancelable: true, view: window, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-    target.dispatchEvent(new PointerEvent("pointerdown", opts));
-    target.dispatchEvent(new MouseEvent("mousedown", opts));
-    target.dispatchEvent(new PointerEvent("pointerup", opts));
-    target.dispatchEvent(new MouseEvent("mouseup", opts));
-    target.click();
-  }
-
-  function findText(text, exact = false) {
-    const lower = text.toLowerCase();
-    const primary = [...document.querySelectorAll('a, button, [role="button"], [role="link"], [role="radio"], label')].find(el => {
-      if (!visible(el) || el.disabled || el.getAttribute("aria-disabled") === "true") return false;
-      const t = (el.innerText || "").trim().toLowerCase();
-      const a = (el.getAttribute("aria-label") || "").trim().toLowerCase();
-      return exact ? (t === lower || a === lower) : (t === lower || a === lower || (t.includes(lower) && t.length < lower.length + 28));
-    });
-    if (primary) return primary;
-    const fb = [...document.querySelectorAll('span, div')].find(el => {
-      if (!visible(el) || el.children.length > 2) return false;
-      const t = (el.innerText || "").trim().toLowerCase();
-      return exact ? t === lower : (t === lower || (t.includes(lower) && t.length < lower.length + 20));
-    });
-    return fb ? getClickableParent(fb) : null;
-  }
-
-  async function waitFor(fn, token, timeout = 15000) {
-    const start = Date.now();
-    while (Date.now() - start < timeout) {
-      if (!running || token !== generation) throw new Error("Stopped");
-      const res = fn();
-      if (res) return res;
-      await sleep(250);
+    function status(msg) {
+        console.log("[META BOT]", msg);
+        if (window.AndroidBot && AndroidBot.updateStatus) {
+            AndroidBot.updateStatus(msg);
+        }
     }
-    throw new Error("Timeout");
-  }
 
-  async function clickEl(el, label) {
-    const t = getClickableParent(el);
-    t.scrollIntoView({ behavior: "smooth", block: "center" });
-    await sleep(150);
-    fireRealClick(t);
-    log("[CLICK] " + label);
-  }
-
-  async function fillNoKb(el, value, label, isDigits = false) {
-    el.setAttribute("inputmode", "none");
-    el.setAttribute("readonly", "readonly");
-    for (let i = 0; i < 3; i++) {
-      const tracker = el._valueTracker;
-      if (tracker) tracker.setValue("");
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-      if (setter) setter.call(el, value); else el.value = value;
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-      el.blur();
-      await sleep(250);
-      if (isDigits ? normDigits(el.value) === normDigits(value) : el.value === value) {
-        log("[OK] " + label + " set");
-        return true;
-      }
+    function setReactValue(el, value) {
+        if (!el) return;
+        const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype, "value"
+        ).set;
+        setter.call(el, value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    return false;
-  }
 
-  function findContinueBtn() {
-    return [...document.querySelectorAll('div[role="button"], button, a')].find(el =>
-      visible(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" && (el.innerText || "").trim().toLowerCase() === "continue"
-    ) || null;
-  }
-
-  function passwordField() {
-    return [...document.querySelectorAll('input')].find(el => visible(el) && (el.type === "password" || /password/i.test(el.placeholder || "")));
-  }
-
-  function generatePhone(c) {
-    const r = n => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join("");
-    if (c === "BD") return "880" + ["13", "14", "15", "16", "17", "18", "19"][Math.floor(Math.random() * 7)] + r(8);
-    if (c === "IN") return "91" + ["6", "7", "8", "9"][Math.floor(Math.random() * 4)] + r(9);
-    return "1" + Math.floor(200 + Math.random() * 799) + Math.floor(200 + Math.random() * 799) + r(4);
-  }
-
-  function randomName() {
-    const f = ["Arman", "Rafi", "Tanvir", "Sakib", "Nabil", "Fahim", "Rohan", "Sajib"];
-    const l = ["Khan", "Ahmed", "Islam", "Hossain", "Rahman", "Hasan"];
-    return { first: f[Math.floor(Math.random() * f.length)], last: l[Math.floor(Math.random() * l.length)] };
-  }
-
-  window.mbSubmitOtp = async (code) => {
-    log("[OTP] Filling " + code);
-    const inp = [...document.querySelectorAll('input')].find(el => visible(el));
-    if (inp) {
-      await fillNoKb(inp, code, "OTP Code", true);
-      await sleep(400);
-      const cont = findContinueBtn() || findText("Next", true);
-      if (cont) await clickEl(cont, "Continue (OTP)");
+    function clickByText(texts) {
+        const els = Array.from(document.querySelectorAll("button, div[role='button'], a, span"));
+        for (const t of texts) {
+            const found = els.find(e => e.innerText && e.innerText.trim().toLowerCase().includes(t.toLowerCase()));
+            if (found) {
+                found.click();
+                return true;
+            }
+        }
+        return false;
     }
-  };
 
-  window.mbStop = () => {
-    generation++;
-    running = false;
-    setStatus("STOPPED", "#F59E0B");
-    setProgress(0, "Stopped");
-    log("[STOP]");
-  };
+    // কাজ শেষে সব ডেটা .txt-এ সেভ করে ব্রাউজার ক্লিয়ার করার ফাংশন
+    function finishAndClear() {
+        const line = `Number: ${currentNumber || "N/A"} | Pass: ${currentPass || "N/A"} | 2FA: ${current2FA}`;
+        if (window.AndroidBot && AndroidBot.saveAccountTxt) {
+            AndroidBot.saveAccountTxt(line);
+        }
+        status("✅ TXT-এ সেভ হয়েছে! ব্রাউজার ক্লিয়ার হচ্ছে...");
 
-  window.mbStart = async (cfg) => {
-    if (running) return;
-    running = true;
-    const token = ++generation;
-    setStatus("RUNNING", "#38BDF8");
+        try {
+            localStorage.clear();
+            sessionStorage.clear();
+            document.cookie.split(";").forEach(c => {
+                document.cookie = c.replace(/^ +/, "")
+                    .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+            });
+        } catch (e) {}
 
-    try {
-      const host = location.hostname.toLowerCase();
-      if (host.includes("auth.meta.com")) {
-        setProgress(10, "Signup");
-        log("[START] Signup flow");
-        if (findText("Use mobile number or email address")) {
-          await clickEl(findText("Use mobile number or email address"), "Use email");
-          await sleep(800);
-        }
-        const eInp = await waitFor(() => [...document.querySelectorAll('input')].find(el => visible(el) && el.type !== "password"), token, 8000).catch(() => null);
-        if (eInp && document.body.innerText.toLowerCase().includes("mobile number or email")) {
-          setProgress(25, "Email");
-          await fillNoKb(eInp, cfg.email, "Email");
-          await clickEl(await waitFor(findContinueBtn, token), "Continue");
-          await sleep(1000);
-        }
-        if (findText("Get started")) {
-          await clickEl(findText("Get started"), "Get started");
-          await sleep(1000);
-        }
-        if (document.body.innerText.toLowerCase().includes("what's your name?")) {
-          setProgress(45, "Name");
-          const ins = [...document.querySelectorAll('input')].filter(visible);
-          const nm = randomName();
-          if (ins[0]) await fillNoKb(ins[0], nm.first, "First name");
-          if (ins[1]) await fillNoKb(ins[1], nm.last, "Surname");
-          await clickEl(await waitFor(findContinueBtn, token), "Continue");
-          await sleep(1000);
-        }
-        if (document.body.innerText.toLowerCase().includes("date of birth")) {
-          setProgress(60, "DOB");
-          const yr = String(Math.floor(1990 + Math.random() * 10));
-          const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === "1995"));
-          if (sel) {
-            sel.value = yr;
-            sel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-          await clickEl(await waitFor(findContinueBtn, token), "Continue");
-          await sleep(1000);
-        }
-        const pBox = await waitFor(passwordField, token, 8000).catch(() => null);
-        if (pBox && document.body.innerText.toLowerCase().includes("create a password")) {
-          setProgress(75, "Password");
-          await fillNoKb(pBox, cfg.pass, "Password");
-          await clickEl(await waitFor(findContinueBtn, token), "Continue");
-          await sleep(1000);
-        }
-        const nn = await waitFor(() => findText("Not now", true), token, 6000).catch(() => null);
-        if (nn) { await clickEl(nn, "Not now"); await sleep(1000); }
-        const ag = await waitFor(() => findText("I agree", true), token, 6000).catch(() => null);
-        if (ag) { await clickEl(ag, "I agree"); await sleep(1200); }
+        isRunning = false;
+        waitingForOtp = false;
+        clearInterval(loopTimer);
 
-        setProgress(90, "Wait OTP");
-        log("[WAIT] Enter OTP in top panel!");
-        window.AndroidBot?.requestOtp();
-      } else {
-        const phone = generatePhone(cfg.country || "BD");
-        log("[START] AC | +" + phone);
-        setProgress(20, "Security");
-        const pBox = passwordField();
-        if (pBox && cfg.pass) {
-          await fillNoKb(pBox, cfg.pass, "Password");
-          await clickEl(await waitFor(findContinueBtn, token), "Continue");
-        }
-        setProgress(100, "Done");
-        setStatus("DONE", "#10B981");
-        log("[DONE] Ready on Accounts Center");
-      }
-    } catch (e) {
-      setStatus("ERROR", "#EF4444");
-      log("[ERR] " + e.message);
-    } finally {
-      running = false;
+        setTimeout(() => {
+            window.location.href = "https://accountscenter.meta.com/";
+        }, 1200);
     }
-  };
+
+    function generateBDNumber() {
+        const prefixes = ["017", "013", "019", "014", "018", "016", "015"];
+        const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+        let num = "+88" + p;
+        for (let i = 0; i < 8; i++) num += Math.floor(Math.random() * 10);
+        return num;
+    }
+
+    function runStep() {
+        if (!isRunning || waitingForOtp) return;
+
+        const bodyText = (document.body.innerText || "").toLowerCase();
+
+        // ১. লগইন/ক্রিয়েট পেজে "Use mobile number or email address" ক্লিক করা
+        if (bodyText.includes("use mobile number or email address")) {
+            status("👉 Email/Number অপশন সিলেক্ট করা হচ্ছে...");
+            clickByText(["use mobile number or email address"]);
+            return;
+        }
+
+        // ২. OTP / Confirmation code পেজে থেমে যাওয়া
+        if (bodyText.includes("confirmation code") || bodyText.includes("enter the code") || bodyText.includes("verify your email")) {
+            waitingForOtp = true;
+            status("📩 Gmail OTP দাও উপরের বক্সে এবং SUBMIT OTP চাপো!");
+            return;
+        }
+
+        // ৩. Email ইনপুট বক্স পেলে Gmail বসানো
+        const emailInput = document.querySelector("input[type='email'], input[name*='email'], input[placeholder*='email' i], input[placeholder*='Mobile number' i]");
+        if (emailInput && !emailInput.value && currentEmail) {
+            status("✍️ Gmail বসানো হচ্ছে...");
+            setReactValue(emailInput, currentEmail);
+            setTimeout(() => clickByText(["next", "continue", "submit"]), 600);
+            return;
+        }
+
+        // ৪. Password ইনপুট বক্স পেলে Password বসানো
+        const passInput = document.querySelector("input[type='password']");
+        if (passInput && !passInput.value && currentPass) {
+            status("🔑 Password বসানো হচ্ছে...");
+            setReactValue(passInput, currentPass);
+            setTimeout(() => clickByText(["next", "continue", "sign up", "confirm"]), 600);
+            return;
+        }
+
+        // ৫. Account Center-এ Contact info / Phone number অ্যাড ও Gmail ডিলিট
+        if (bodyText.includes("contact info") && bodyText.includes("personal details")) {
+            status("📱 Contact info ওপেন করা হচ্ছে...");
+            clickByText(["contact info"]);
+            return;
+        }
+
+        if (bodyText.includes("add new contact")) {
+            if (!currentNumber) {
+                currentNumber = generateBDNumber();
+                status("➕ নতুন নম্বর অ্যাড করা হচ্ছে: " + currentNumber);
+                clickByText(["add new contact"]);
+            } else if (currentEmail && bodyText.includes(currentEmail.toLowerCase())) {
+                status("🗑 পুরোনো Gmail ডিলিট করা হচ্ছে...");
+                clickByText([currentEmail]);
+            }
+            return;
+        }
+
+        // ৬. 2FA সেটআপ ডিটেক্ট
+        if (bodyText.includes("two-factor authentication")) {
+            current2FA = "ON";
+            status("🔐 2FA চালু করা হচ্ছে...");
+            clickByText(["turn on", "get started", "next", "done"]);
+            return;
+        }
+    }
+
+    // MainActivity.kt থেকে কল হওয়া ফাংশনগুলো
+    window.__META_BOT_START = function (email, pass) {
+        currentEmail = email || "";
+        currentPass = pass || "Meta@12345";
+        currentNumber = "";
+        current2FA = "OFF";
+        waitingForOtp = false;
+        isRunning = true;
+
+        status("🚀 বট কাজ শুরু করেছে...");
+        clearInterval(loopTimer);
+        loopTimer = setInterval(runStep, 1200);
+    };
+
+    window.__META_BOT_STOP = function () {
+        isRunning = false;
+        waitingForOtp = false;
+        clearInterval(loopTimer);
+        status("⏹ বট থামানো হয়েছে");
+    };
+
+    window.__META_BOT_SUBMIT_OTP = function (otp) {
+        const otpInput = document.querySelector("input[type='text'], input[type='number'], input[type='tel']");
+        if (otpInput) {
+            setReactValue(otpInput, otp);
+            waitingForOtp = false;
+            status("✅ OTP সাবমিট করা হচ্ছে...");
+            setTimeout(() => clickByText(["next", "continue", "confirm", "submit"]), 500);
+        } else {
+            status("⚠️ OTP বক্স পাওয়া যায়নি!");
+        }
+    };
+
+    // ম্যানুয়ালি যেকোনো সময় TXT সেভ + ব্রাউজার ক্লিয়ার করতে চাইলে:
+    window.__META_BOT_FINISH_AND_CLEAR = finishAndClear;
+})();
+
+    let isRunning = false;
+    let currentEmail = "";
+    let currentPass = "";
+    let currentNumber = "";
+    let current2FA = "OFF";
+    let waitingForOtp = false;
+    let loopTimer = null;
+
+    function status(msg) {
+        console.log("[META BOT]", msg);
+        if (window.AndroidBot && AndroidBot.updateStatus) {
+            AndroidBot.updateStatus(msg);
+        }
+    }
+
+    function setReactValue(el, value) {
+        if (!el) return;
+        const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLInputElement.prototype, "value"
+        ).set;
+        setter.call(el, value);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function clickByText(texts) {
+        const els = Array.from(document.querySelectorAll("button, div[role='button'], a, span"));
+        for (const t of texts) {
+            const found = els.find(e => e.innerText && e.innerText.trim().toLowerCase().includes(t.toLowerCase()));
+            if (found) {
+                found.click();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // কাজ শেষে সব ডেটা .txt-এ সেভ করে ব্রাউজার ক্লিয়ার করার ফাংশন
+    function finishAndClear() {
+        const line = `Number: ${currentNumber || "N/A"} | Pass: ${currentPass || "N/A"} | 2FA: ${current2FA}`;
+        if (window.AndroidBot && AndroidBot.saveAccountTxt) {
+            AndroidBot.saveAccountTxt(line);
+        }
+        status("✅ TXT-এ সেভ হয়েছে! ব্রাউজার ক্লিয়ার হচ্ছে...");
+
+        try {
+            localStorage.clear();
+            sessionStorage.clear();
+            document.cookie.split(";").forEach(c => {
+                document.cookie = c.replace(/^ +/, "")
+                    .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+            });
+        } catch (e) {}
+
+        isRunning = false;
+        waitingForOtp = false;
+        clearInterval(loopTimer);
+
+        setTimeout(() => {
+            window.location.href = "https://accountscenter.meta.com/";
+        }, 1200);
+    }
+
+    function generateBDNumber() {
+        const prefixes = ["017", "013", "019", "014", "018", "016", "015"];
+        const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+        let num = "+88" + p;
+        for (let i = 0; i < 8; i++) num += Math.floor(Math.random() * 10);
+        return num;
+    }
+
+    function runStep() {
+        if (!isRunning || waitingForOtp) return;
+
+        const bodyText = (document.body.innerText || "").toLowerCase();
+
+        // ১. লগইন/ক্রিয়েট পেজে "Use mobile number or email address" ক্লিক করা
+        if (bodyText.includes("use mobile number or email address")) {
+            status("👉 Email/Number অপশন সিলেক্ট করা হচ্ছে...");
+            clickByText(["use mobile number or email address"]);
+            return;
+        }
+
+        // ২. OTP / Confirmation code পেজে থেমে যাওয়া
+        if (bodyText.includes("confirmation code") || bodyText.includes("enter the code") || bodyText.includes("verify your email")) {
+            waitingForOtp = true;
+            status("📩 Gmail OTP দাও উপরের বক্সে এবং SUBMIT OTP চাপো!");
+            return;
+        }
+
+        // ৩. Email ইনপুট বক্স পেলে Gmail বসানো
+        const emailInput = document.querySelector("input[type='email'], input[name*='email'], input[placeholder*='email' i], input[placeholder*='Mobile number' i]");
+        if (emailInput && !emailInput.value && currentEmail) {
+            status("✍️ Gmail বসানো হচ্ছে...");
+            setReactValue(emailInput, currentEmail);
+            setTimeout(() => clickByText(["next", "continue", "submit"]), 600);
+            return;
+        }
+
+        // ৪. Password ইনপুট বক্স পেলে Password বসানো
+        const passInput = document.querySelector("input[type='password']");
+        if (passInput && !passInput.value && currentPass) {
+            status("🔑 Password বসানো হচ্ছে...");
+            setReactValue(passInput, currentPass);
+            setTimeout(() => clickByText(["next", "continue", "sign up", "confirm"]), 600);
+            return;
+        }
+
+        // ৫. Account Center-এ Contact info / Phone number অ্যাড ও Gmail ডিলিট
+        if (bodyText.includes("contact info") && bodyText.includes("personal details")) {
+            status("📱 Contact info ওপেন করা হচ্ছে...");
+            clickByText(["contact info"]);
+            return;
+        }
+
+        if (bodyText.includes("add new contact")) {
+            if (!currentNumber) {
+                currentNumber = generateBDNumber();
+                status("➕ নতুন নম্বর অ্যাড করা হচ্ছে: " + currentNumber);
+                clickByText(["add new contact"]);
+            } else if (currentEmail && bodyText.includes(currentEmail.toLowerCase())) {
+                status("🗑 পুরোনো Gmail ডিলিট করা হচ্ছে...");
+                clickByText([currentEmail]);
+            }
+            return;
+        }
+
+        // ৬. 2FA সেটআপ ডিটেক্ট
+        if (bodyText.includes("two-factor authentication")) {
+            current2FA = "ON";
+            status("🔐 2FA চালু করা হচ্ছে...");
+            clickByText(["turn on", "get started", "next", "done"]);
+            return;
+        }
+    }
+
+    // MainActivity.kt থেকে কল হওয়া ফাংশনগুলো
+    window.__META_BOT_START = function (email, pass) {
+        currentEmail = email || "";
+        currentPass = pass || "Meta@12345";
+        currentNumber = "";
+        current2FA = "OFF";
+        waitingForOtp = false;
+        isRunning = true;
+
+        status("🚀 বট কাজ শুরু করেছে...");
+        clearInterval(loopTimer);
+        loopTimer = setInterval(runStep, 1200);
+    };
+
+    window.__META_BOT_STOP = function () {
+        isRunning = false;
+        waitingForOtp = false;
+        clearInterval(loopTimer);
+        status("⏹ বট থামানো হয়েছে");
+    };
+
+    window.__META_BOT_SUBMIT_OTP = function (otp) {
+        const otpInput = document.querySelector("input[type='text'], input[type='number'], input[type='tel']");
+        if (otpInput) {
+            setReactValue(otpInput, otp);
+            waitingForOtp = false;
+            status("✅ OTP সাবমিট করা হচ্ছে...");
+            setTimeout(() => clickByText(["next", "continue", "confirm", "submit"]), 500);
+        } else {
+            status("⚠️ OTP বক্স পাওয়া যায়নি!");
+        }
+    };
+
+    // ম্যানুয়ালি যেকোনো সময় TXT সেভ + ব্রাউজার ক্লিয়ার করতে চাইলে:
+    window.__META_BOT_FINISH_AND_CLEAR = finishAndClear;
 })();
