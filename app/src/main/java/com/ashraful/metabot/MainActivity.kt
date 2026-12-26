@@ -1,209 +1,515 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#0B1120"
-    android:orientation="vertical"
-    android:padding="6dp">
+package com.ashraful.metabot
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import java.io.File
+import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
-        <TextView
-            android:id="@+id/tvActiveMail"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Fish: waiting..."
-            android:textColor="#E2E8F0"
-            android:textSize="12sp" />
+class MainActivity : AppCompatActivity() {
 
-        <Switch
-            android:id="@+id/switchUseTempMail"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="Fish"
-            android:textColor="#E2E8F0" />
+    private lateinit var tvAccountsBadge: Button
+    private lateinit var tvActiveMail: TextView
+    private lateinit var switchUseTempMail: Switch
 
-        <Button
-            android:id="@+id/tvAccountsBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:text="Accounts (0)"
-            android:textSize="11sp" />
-    </LinearLayout>
+    private lateinit var etPhoneInput: EditText
+    private lateinit var etPasswordInput: EditText
+    private lateinit var etDeviceNameInput: EditText
+    private lateinit var btnCopyLatest: Button
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal">
+    private lateinit var btnStart: Button
+    private lateinit var btnStop: Button
+    private lateinit var btnRestart: Button
 
-        <Button
-            android:id="@+id/btnStart"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:text="Start" />
+    private lateinit var webMail: WebView
+    private lateinit var webMeta: WebView
 
-        <Button
-            android:id="@+id/btnStop"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:text="Stop" />
+    private lateinit var btnPanelConsole: Button
+    private lateinit var btnPanelAccounts: Button
 
-        <Button
-            android:id="@+id/btnRestart"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:text="Restart" />
-    </LinearLayout>
+    private lateinit var scrollConsole: ScrollView
+    private lateinit var scrollAccounts: ScrollView
+    private lateinit var tvConsole: TextView
+    private lateinit var tvSavedAccounts: TextView
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal">
+    private lateinit var tvStepStatus: TextView
+    private lateinit var progressStep: ProgressBar
 
-        <EditText
-            android:id="@+id/etPhoneInput"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:hint="Phone"
-            android:inputType="phone"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#94A3B8"
-            android:textSize="12sp" />
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isRunning = false
+    private var currentStep = 0
+    private var detectedMail = ""
+    private var detectedTwoFaKey = ""
+    private var autoSavedThisCycle = false
+    private var mailFilledThisCycle = false
+    private val seenOtps = mutableSetOf<String>()
 
-        <EditText
-            android:id="@+id/etPasswordInput"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:hint="Password"
-            android:inputType="textPassword"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#94A3B8"
-            android:textSize="12sp" />
+    private lateinit var vaultFile: File
 
-        <EditText
-            android:id="@+id/etDeviceNameInput"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:hint="Device"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#94A3B8"
-            android:textSize="12sp" />
-    </LinearLayout>
+    private val mailWatcherJs = """
+        (function () {
+            if (window.__fishWatcherInstalled) return;
+            window.__fishWatcherInstalled = true;
+            let lastMail = '';
+            let lastOtp = '';
 
-    <!-- 2-Pane Split: Left TempMail | Right Meta (Auth + Accounts Center 2FA/Del) -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="4dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
+            const sendMail = (m) => {
+                const c = (m || '').trim();
+                if (!c || !c.includes('@') || c === lastMail) return;
+                lastMail = c;
+                window.AndroidBridge && window.AndroidBridge.onMailDetected && window.AndroidBridge.onMailDetected(c);
+            };
+            const sendOtp = (o) => {
+                const c = (o || '').trim();
+                if (!/^\d{4,8}$/.test(c) || c === lastOtp) return;
+                lastOtp = c;
+                window.AndroidBridge && window.AndroidBridge.onOtpReceived && window.AndroidBridge.onOtpReceived(c);
+            };
+            const collectText = (root) => {
+                if (!root) return '';
+                let s = '';
+                const walk = (n) => {
+                    if (!n) return;
+                    if (n.nodeType === 3) { s += ' ' + n.nodeValue; return; }
+                    if (n.nodeType === 1) {
+                        if (n.shadowRoot) walk(n.shadowRoot);
+                        for (const ch of n.childNodes) walk(ch);
+                    }
+                };
+                walk(root);
+                return s;
+            };
+            window.__fishNewEmail = () => {
+                const b = [...document.querySelectorAll('button')].find(x => (x.innerText || '').trim() === 'New Email');
+                if (!b) return false;
+                lastMail = ''; lastOtp = ''; b.click(); return true;
+            };
+            const scan = () => {
+                const inp = document.querySelector('input#emailInput');
+                if (inp && inp.value) sendMail(inp.value);
+                const txt = collectText(document.body);
+                if (!/confirmation|verify|otp|meta/i.test(txt)) return;
+                const codes = txt.match(/\b\d{6,8}\b/g) || [];
+                for (const code of codes) {
+                    const n = parseInt(code, 10);
+                    if (n >= 1900 && n <= 2099) continue;
+                    sendOtp(code); break;
+                }
+            };
+            setInterval(scan, 2500);
+            setTimeout(scan, 800);
+        })();
+    """.trimIndent()
 
-        <WebView
-            android:id="@+id/webMail"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="0.32" />
+    private val metaEngineJs = """
+        (function () {
+            if (window.__metaEngineInstalled) return;
+            window.__metaEngineInstalled = true;
 
-        <WebView
-            android:id="@+id/webMeta"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="0.68" />
-    </LinearLayout>
+            const vis = (el) => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                const s = getComputedStyle(el);
+                return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+            };
+            const clickText = (arr) => {
+                const els = [...document.querySelectorAll('div,button,[role="button"]')].filter(vis);
+                for (const w of arr) {
+                    const t = w.toLowerCase();
+                    const hit = els.find(e => {
+                        const a = (e.getAttribute('aria-label') || '').trim().toLowerCase();
+                        const x = (e.innerText || '').trim().toLowerCase();
+                        return a === t || x === t || x.startsWith(t);
+                    });
+                    if (hit) { hit.click(); return true; }
+                }
+                return false;
+            };
+            const setVal = (el, v) => {
+                if (!el) return false;
+                el.focus();
+                const p = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                const setter = Object.getOwnPropertyDescriptor(p, 'value');
+                if (setter && setter.set) setter.set.call(el, v); else el.value = v;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            };
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal">
+            window.__metaUseMail = (mail) => {
+                const inp = [...document.querySelectorAll('input')].find(
+                    e => vis(e) && (e.autocomplete === 'username' || e.type === 'email' || e.type === 'text')
+                );
+                if (!inp) { clickText(['Use mobile number or email address']); return 'clicked_option'; }
+                setVal(inp, mail);
+                setTimeout(() => clickText(['Continue']), 450);
+                return 'filled_mail';
+            };
 
-        <Button
-            android:id="@+id/btnPanelConsole"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:text="Console"
-            android:textSize="11sp" />
+            window.__metaFillOtp = (code) => {
+                const inp = [...document.querySelectorAll('input')].find(
+                    e => vis(e) && (e.autocomplete === 'one-time-code' || e.maxLength === 6)
+                );
+                if (!inp) return false;
+                setVal(inp, code);
+                setTimeout(() => clickText(['Continue', 'Next']), 450);
+                return true;
+            };
 
-        <Button
-            android:id="@+id/btnPanelAccounts"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:text="Saved Info"
-            android:textSize="11sp" />
+            window.__metaPickDob1990_1999 = async () => {
+                const txt = (document.body && document.body.innerText) || '';
+                if (!/date of birth/i.test(txt)) return 'skip';
+                const target = String(Math.floor(Math.random() * 10) + 1990);
+                const box = [...document.querySelectorAll('div,button,[role="button"]')].find(
+                    e => vis(e) && /^(19|20)\d{2}$/.test((e.innerText || '').trim())
+                );
+                if (box) box.click();
+                for (let i = 0; i < 30; i++) {
+                    await new Promise(r => setTimeout(r, 140));
+                    const hit = [...document.querySelectorAll('div,button,[role="option"],li,span')].find(
+                        e => vis(e) && (e.innerText || '').trim() === target
+                    );
+                    if (hit) {
+                        hit.scrollIntoView({ block: 'center', behavior: 'instant' });
+                        hit.click();
+                        setTimeout(() => clickText(['Continue']), 350);
+                        return target;
+                    }
+                    const sc = [...document.querySelectorAll('div')].find(e => vis(e) && e.scrollHeight > e.clientHeight + 40);
+                    if (sc) sc.scrollTop += 260;
+                }
+                return 'missed';
+            };
 
-        <Button
-            android:id="@+id/btnCopyLatest"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:text="Copy"
-            android:textSize="11sp" />
-    </LinearLayout>
+            window.__metaSecurityTick = (deviceName, password) => {
+                const txt = (document.body && document.body.innerText) || '';
+                const keyMatch = txt.match(/\b[A-Z2-7]{4}(?:\s+[A-Z2-7]{4}){2,7}\b/);
+                if (keyMatch && window.AndroidBridge && window.AndroidBridge.onTwoFaKeyDetected) {
+                    window.AndroidBridge.onTwoFaKeyDetected(keyMatch[0].replace(/\s+/g, ''));
+                }
+                if (/connect device/i.test(txt)) {
+                    const inp = [...document.querySelectorAll('input[type="text"]')].find(vis);
+                    if (inp && !inp.value) {
+                        setVal(inp, deviceName || 'AshrafulBot');
+                        setTimeout(() => clickText(['Next']), 400);
+                    }
+                }
+                if (/re-enter your password/i.test(txt) && password) {
+                    const p = [...document.querySelectorAll('input[type="password"]')].find(vis);
+                    if (p && !p.value) {
+                        setVal(p, password);
+                        setTimeout(() => clickText(['Continue']), 400);
+                    }
+                }
+                if (/your two-factor authentication has been set up/i.test(txt)) {
+                    clickText(['Done']);
+                    window.AndroidBridge && window.AndroidBridge.onTwoFaCompleted && window.AndroidBridge.onTwoFaCompleted('done');
+                }
+            };
 
-    <ScrollView
-        android:id="@+id/scrollConsole"
-        android:layout_width="match_parent"
-        android:layout_height="96dp"
-        android:layout_marginTop="4dp"
-        android:background="#020617">
+            setInterval(() => {
+                const d = (window.__mbDevice || 'AshrafulBot');
+                const p = (window.__mbPass || '');
+                window.__metaSecurityTick(d, p);
+                window.__metaPickDob1990_1999();
+            }, 2500);
+        })();
+    """.trimIndent()
 
-        <TextView
-            android:id="@+id/tvConsole"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="6dp"
-            android:textColor="#93C5FD"
-            android:textSize="11sp" />
-    </ScrollView>
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
 
-    <ScrollView
-        android:id="@+id/scrollAccounts"
-        android:layout_width="match_parent"
-        android:layout_height="96dp"
-        android:layout_marginTop="4dp"
-        android:background="#020617"
-        android:visibility="gone">
+        vaultFile = File(filesDir, "saved_accounts.txt")
+        if (!vaultFile.exists()) vaultFile.createNewFile()
 
-        <TextView
-            android:id="@+id/tvSavedAccounts"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:padding="6dp"
-            android:textColor="#86EFAC"
-            android:textSize="11sp" />
-    </ScrollView>
+        bindViews()
+        setupWebViews()
+        setupControls()
+        refreshSavedAccounts()
+        setStep(0, "Ready")
+        switchBottomPanel(0)
+    }
 
-    <TextView
-        android:id="@+id/tvStepStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="Step 0/8 • Ready"
-        android:textColor="#34D399"
-        android:textSize="12sp" />
+    private fun <T : View> findOptionalView(name: String, fallback: () -> T): T {
+        val id = resources.getIdentifier(name, "id", packageName)
+        if (id != 0) {
+            val v = findViewById<View>(id)
+            if (v != null) {
+                @Suppress("UNCHECKED_CAST")
+                return v as T
+            }
+        }
+        return fallback()
+    }
 
-    <ProgressBar
-        android:id="@+id/progressStep"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="8dp"
-        android:max="8" />
-</LinearLayout>
+    private fun bindViews() {
+        tvAccountsBadge = findOptionalView("tvAccountsBadge") { Button(this).apply { text = "Accounts (0)" } }
+        tvActiveMail = findViewById(R.id.tvActiveMail)
+        switchUseTempMail = findViewById(R.id.switchUseTempMail)
+
+        btnStart = findViewById(R.id.btnStart)
+        btnStop = findViewById(R.id.btnStop)
+        btnRestart = findViewById(R.id.btnRestart)
+
+        webMail = findViewById(R.id.webMail)
+        webMeta = findViewById(R.id.webMeta)
+
+        btnPanelConsole = findViewById(R.id.btnPanelConsole)
+        btnPanelAccounts = findViewById(R.id.btnPanelAccounts)
+
+        scrollConsole = findViewById(R.id.scrollConsole)
+        scrollAccounts = findViewById(R.id.scrollAccounts)
+        tvConsole = findViewById(R.id.tvConsole)
+        tvSavedAccounts = findViewById(R.id.tvSavedAccounts)
+
+        tvStepStatus = findViewById(R.id.tvStepStatus)
+        progressStep = findViewById(R.id.progressStep)
+
+        etPhoneInput = findOptionalView("etPhoneInput") { EditText(this).apply { hint = "Phone" } }
+        etPasswordInput = findOptionalView("etPasswordInput") { EditText(this).apply { hint = "Password" } }
+        etDeviceNameInput = findOptionalView("etDeviceNameInput") { EditText(this).apply { hint = "Device" } }
+        btnCopyLatest = findOptionalView("btnCopyLatest") { Button(this).apply { text = "Copy" } }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView(wv: WebView, isMail: Boolean) {
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+        }
+        wv.webChromeClient = WebChromeClient()
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.addJavascriptInterface(MailBridge(), "AndroidBridge")
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (isMail) {
+                    view?.evaluateJavascript(mailWatcherJs, null)
+                } else {
+                    syncMetaConfig()
+                    view?.evaluateJavascript(metaEngineJs, null)
+                    if (isRunning && detectedMail.isNotBlank() && !mailFilledThisCycle) {
+                        pushMailToMeta(detectedMail)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun setupWebViews() {
+        configureWebView(webMail, isMail = true)
+        configureWebView(webMeta, isMail = false)
+
+        webMail.loadUrl("https://tempmail.fish/")
+        webMeta.loadUrl("https://auth.meta.com/")
+    }
+
+    private fun syncMetaConfig() {
+        val dev = etDeviceNameInput.text.toString().trim().ifBlank { "AshrafulBot" }.replace("'", "\\'")
+        val pass = etPasswordInput.text.toString().trim().replace("'", "\\'")
+        webMeta.evaluateJavascript("window.__mbDevice='$dev';window.__mbPass='$pass';", null)
+    }
+
+    private fun setupControls() {
+        btnPanelConsole.setOnClickListener { switchBottomPanel(0) }
+        btnPanelAccounts.setOnClickListener {
+            refreshSavedAccounts()
+            switchBottomPanel(1)
+        }
+        tvAccountsBadge.setOnClickListener {
+            refreshSavedAccounts()
+            switchBottomPanel(1)
+        }
+
+        btnStart.setOnClickListener {
+            isRunning = true
+            autoSavedThisCycle = false
+            mailFilledThisCycle = false
+            syncMetaConfig()
+            log("Cycle started (2-WebView mode).")
+            setStep(1, "Getting TempMail.fish")
+            if (switchUseTempMail.isChecked) {
+                webMail.evaluateJavascript("window.__fishNewEmail && window.__fishNewEmail()", null)
+            }
+            if (detectedMail.isNotBlank()) pushMailToMeta(detectedMail)
+        }
+
+        btnStop.setOnClickListener {
+            isRunning = false
+            savePipeRecord()
+        }
+
+        btnRestart.setOnClickListener {
+            isRunning = false
+            detectedMail = ""
+            detectedTwoFaKey = ""
+            autoSavedThisCycle = false
+            mailFilledThisCycle = false
+            seenOtps.clear()
+            tvActiveMail.text = "Fish: refreshing..."
+            webMail.reload()
+            webMeta.loadUrl("https://auth.meta.com/")
+            isRunning = true
+            setStep(1, "Restarted")
+        }
+
+        btnCopyLatest.setOnClickListener {
+            val latest = vaultFile.readLines().lastOrNull { it.isNotBlank() } ?: ""
+            if (latest.isBlank()) {
+                Toast.makeText(this, "No saved line yet", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("meta_account", latest))
+            Toast.makeText(this, "Copied: $latest", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pushMailToMeta(mail: String) {
+        val esc = mail.replace("\\", "\\\\").replace("'", "\\'")
+        syncMetaConfig()
+        webMeta.evaluateJavascript("window.__metaUseMail && window.__metaUseMail('$esc')") { res ->
+            log("Meta mail action: $res")
+            if (res == "\"filled_mail\"") mailFilledThisCycle = true
+            setStep(3, "Mail sent to Meta")
+        }
+    }
+
+    private fun switchBottomPanel(index: Int) {
+        scrollConsole.visibility = if (index == 0) View.VISIBLE else View.GONE
+        scrollAccounts.visibility = if (index == 1) View.VISIBLE else View.GONE
+    }
+
+    private fun setStep(step: Int, label: String) {
+        currentStep = step.coerceIn(0, 8)
+        progressStep.progress = currentStep
+        tvStepStatus.text = "Step $currentStep/8 • $label"
+    }
+
+    private fun log(msg: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        runOnUiThread {
+            tvConsole.append("[$time] $msg\n")
+            scrollConsole.post { scrollConsole.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun savePipeRecord() {
+        val mail = detectedMail.ifBlank { "no_mail" }
+        val phone = etPhoneInput.text.toString().trim().ifBlank { "no_phone" }
+        val pass = etPasswordInput.text.toString().trim().ifBlank { "no_pass" }
+        val twoFa = detectedTwoFaKey.ifBlank { "2fa_pending" }
+        val line = "$mail|$phone|$pass|$twoFa"
+        vaultFile.appendText(line + "\n")
+        refreshSavedAccounts()
+        log("Saved -> $line")
+        setStep(8, "Saved")
+    }
+
+    private fun generateTotp6(secretBase32: String): String? {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+        val clean = secretBase32.uppercase(Locale.US).replace(Regex("[^A-Z2-7]"), "")
+        if (clean.isEmpty()) return null
+        var buf = 0; var bits = 0
+        val out = ArrayList<Byte>()
+        for (ch in clean) {
+            val idx = alphabet.indexOf(ch); if (idx < 0) return null
+            buf = (buf shl 5) or idx; bits += 5
+            if (bits >= 8) { out.add(((buf shr (bits - 8)) and 0xFF).toByte()); bits -= 8 }
+        }
+        val counter = (System.currentTimeMillis() / 1000L) / 30L
+        val msg = ByteBuffer.allocate(8).putLong(counter).array()
+        val mac = Mac.getInstance("HmacSHA1")
+        mac.init(SecretKeySpec(out.toByteArray(), "HmacSHA1"))
+        val h = mac.doFinal(msg)
+        val off = h[h.size - 1].toInt() and 0x0F
+        val bin = ((h[off].toInt() and 0x7F) shl 24) or ((h[off + 1].toInt() and 0xFF) shl 16) or
+            ((h[off + 2].toInt() and 0xFF) shl 8) or (h[off + 3].toInt() and 0xFF)
+        return String.format(Locale.US, "%06d", bin % 1_000_000)
+    }
+
+    private fun refreshSavedAccounts() {
+        val lines = vaultFile.readLines().filter { it.isNotBlank() }
+        runOnUiThread {
+            tvAccountsBadge.text = "Accounts (${lines.size})"
+            tvSavedAccounts.text = if (lines.isEmpty()) "No saved accounts yet." else lines.joinToString("\n")
+        }
+    }
+
+    inner class MailBridge {
+        @JavascriptInterface
+        fun onMailDetected(mail: String) {
+            val c = mail.trim()
+            if (c.isEmpty() || c == detectedMail) return
+            detectedMail = c
+            mainHandler.post {
+                tvActiveMail.text = "Fish: $c"
+                log("Mail detected: $c")
+                if (isRunning) pushMailToMeta(c)
+            }
+        }
+
+        @JavascriptInterface
+        fun onOtpReceived(code: String) {
+            val c = code.trim()
+            if (c.length !in 4..8 || !seenOtps.add(c)) return
+            mainHandler.post {
+                log("OTP: $c")
+                webMeta.evaluateJavascript("window.__metaFillOtp && window.__metaFillOtp('$c')", null)
+                setStep(5, "OTP filled")
+            }
+        }
+
+        @JavascriptInterface
+        fun onTwoFaKeyDetected(key: String) {
+            val c = key.replace(Regex("\\s+"), "").trim()
+            if (c.length < 16 || c == detectedTwoFaKey) return
+            detectedTwoFaKey = c
+            mainHandler.post {
+                val otp = generateTotp6(c) ?: return@post
+                log("2FA key: $c -> TOTP: $otp")
+                webMeta.evaluateJavascript("window.__metaFillOtp && window.__metaFillOtp('$otp')", null)
+            }
+        }
+
+        @JavascriptInterface
+        fun onTwoFaCompleted(status: String) {
+            mainHandler.post {
+                if (autoSavedThisCycle) return@mainHandler.post
+                autoSavedThisCycle = true
+                log("2FA $status -> auto saving.")
+                savePipeRecord()
+            }
+        }
+    }
+}
