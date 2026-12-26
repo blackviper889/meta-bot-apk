@@ -31,7 +31,7 @@ import javax.crypto.spec.SecretKeySpec
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var tvAccountsBadge: Button
+    private lateinit var tvAccountsBadge: TextView
     private lateinit var tvActiveMail: TextView
     private lateinit var switchUseTempMail: Switch
 
@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
-        tvAccountsBadge = findOptionalView("tvAccountsBadge") { Button(this).apply { text = "Accounts (0)" } }
+        tvAccountsBadge = findOptionalView("tvAccountsBadge") { TextView(this).apply { text = "Accounts (0)" } }
         tvActiveMail = findOptionalView("tvActiveMail") { TextView(this).apply { text = "Fish: waiting..." } }
         switchUseTempMail = findOptionalView("switchUseTempMail") { Switch(this).apply { isChecked = true } }
 
