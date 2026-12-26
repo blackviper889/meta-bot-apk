@@ -343,6 +343,18 @@ class MainActivity : AppCompatActivity() {
         switchBottomPanel(0)
     }
 
+    private fun <T : View> findOptionalView(name: String, fallback: () -> T): T {
+        val id = resources.getIdentifier(name, "id", packageName)
+        if (id != 0) {
+            val v = findViewById<View>(id)
+            if (v != null) {
+                @Suppress("UNCHECKED_CAST")
+                return v as T
+            }
+        }
+        return fallback()
+    }
+
     private fun bindViews() {
         tvAccountsBadge = findViewById(R.id.tvAccountsBadge)
         tvActiveMail = findViewById(R.id.tvActiveMail)
@@ -371,18 +383,10 @@ class MainActivity : AppCompatActivity() {
         tvStepStatus = findViewById(R.id.tvStepStatus)
         progressStep = findViewById(R.id.progressStep)
 
-        etPhoneInput = findViewByIdOrCreate(R.id.etPhoneInput, "Phone (+880...)")
-        etPasswordInput = findViewByIdOrCreate(R.id.etPasswordInput, "Account password")
-        etDeviceNameInput = findViewByIdOrCreate(R.id.etDeviceNameInput, "Device name (e.g. AshrafulBot)")
-        btnCopyLatest = findViewById(R.id.btnCopyLatest)
-    }
-
-    private fun findViewByIdOrCreate(id: Int, hint: String): EditText {
-        return try {
-            findViewById(id)
-        } catch (_: Exception) {
-            EditText(this).apply { this.hint = hint }
-        }
+        etPhoneInput = findOptionalView("etPhoneInput") { EditText(this).apply { hint = "Phone (+880...)" } }
+        etPasswordInput = findOptionalView("etPasswordInput") { EditText(this).apply { hint = "Account password" } }
+        etDeviceNameInput = findOptionalView("etDeviceNameInput") { EditText(this).apply { hint = "Device name" } }
+        btnCopyLatest = findOptionalView("btnCopyLatest") { Button(this).apply { text = "Copy" } }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
