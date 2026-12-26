@@ -242,17 +242,22 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        try {
+            setContentView(R.layout.activity_main)
 
-        vaultFile = File(filesDir, "saved_accounts.txt")
-        if (!vaultFile.exists()) vaultFile.createNewFile()
+            vaultFile = File(filesDir, "saved_accounts.txt")
+            if (!vaultFile.exists()) vaultFile.createNewFile()
 
-        bindViews()
-        setupWebViews()
-        setupControls()
-        refreshSavedAccounts()
-        setStep(0, "Ready")
-        switchBottomPanel(0)
+            bindViews()
+            setupWebViews()
+            setupControls()
+            refreshSavedAccounts()
+            setStep(0, "Ready")
+            switchBottomPanel(0)
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Init error: ${e.message}", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
     private fun <T : View> findOptionalView(name: String, fallback: () -> T): T {
@@ -269,26 +274,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         tvAccountsBadge = findOptionalView("tvAccountsBadge") { Button(this).apply { text = "Accounts (0)" } }
-        tvActiveMail = findViewById(R.id.tvActiveMail)
-        switchUseTempMail = findViewById(R.id.switchUseTempMail)
+        tvActiveMail = findOptionalView("tvActiveMail") { TextView(this).apply { text = "Fish: waiting..." } }
+        switchUseTempMail = findOptionalView("switchUseTempMail") { Switch(this).apply { isChecked = true } }
 
-        btnStart = findViewById(R.id.btnStart)
-        btnStop = findViewById(R.id.btnStop)
-        btnRestart = findViewById(R.id.btnRestart)
+        btnStart = findOptionalView("btnStart") { Button(this).apply { text = "Start" } }
+        btnStop = findOptionalView("btnStop") { Button(this).apply { text = "Stop" } }
+        btnRestart = findOptionalView("btnRestart") { Button(this).apply { text = "Restart" } }
 
-        webMail = findViewById(R.id.webMail)
-        webMeta = findViewById(R.id.webMeta)
+        webMail = findOptionalView("webMail") { WebView(this) }
+        webMeta = findOptionalView("webMeta") { WebView(this) }
 
-        btnPanelConsole = findViewById(R.id.btnPanelConsole)
-        btnPanelAccounts = findViewById(R.id.btnPanelAccounts)
+        btnPanelConsole = findOptionalView("btnPanelConsole") { Button(this).apply { text = "Console" } }
+        btnPanelAccounts = findOptionalView("btnPanelAccounts") { Button(this).apply { text = "Saved Info" } }
 
-        scrollConsole = findViewById(R.id.scrollConsole)
-        scrollAccounts = findViewById(R.id.scrollAccounts)
-        tvConsole = findViewById(R.id.tvConsole)
-        tvSavedAccounts = findViewById(R.id.tvSavedAccounts)
+        scrollConsole = findOptionalView("scrollConsole") { ScrollView(this) }
+        scrollAccounts = findOptionalView("scrollAccounts") { ScrollView(this) }
+        tvConsole = findOptionalView("tvConsole") { TextView(this) }
+        tvSavedAccounts = findOptionalView("tvSavedAccounts") { TextView(this) }
 
-        tvStepStatus = findViewById(R.id.tvStepStatus)
-        progressStep = findViewById(R.id.progressStep)
+        tvStepStatus = findOptionalView("tvStepStatus") { TextView(this).apply { text = "Step 0/8 • Ready" } }
+        progressStep = findOptionalView("progressStep") { ProgressBar(this) }
 
         etPhoneInput = findOptionalView("etPhoneInput") { EditText(this).apply { hint = "Phone" } }
         etPasswordInput = findOptionalView("etPasswordInput") { EditText(this).apply { hint = "Password" } }
