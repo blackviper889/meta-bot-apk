@@ -505,7 +505,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onTwoFaCompleted(status: String) {
             mainHandler.post {
-                if (autoSavedThisCycle) return@mainHandler.post
+                if (autoSavedThisCycle) return@post
                 autoSavedThisCycle = true
                 log("2FA $status -> auto saving.")
                 savePipeRecord()
